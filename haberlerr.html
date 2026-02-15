@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Live Terminal | Finans & Kripto</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;700;900&display=swap');
+        
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: black;
+            color: #f1f5f9;
+            -webkit-tap-highlight-color: transparent;
+        }
+        .no-scrollbar::-webkit-scrollbar { display: none; }
+        .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+        .news-card:active { transform: scale(0.98); }
+        .transition-all { transition: all 0.3s ease; }
+        
+        .line-clamp-2 {
+            display: -webkit-box;
+            -webkit-line-clamp: 2;
+            -webkit-box-orient: vertical;  
+            overflow: hidden;
+        }
+    </style>
+</head>
+<body class="pb-24">
+    <!-- Header -->
+    <header class="bg-black/80 border-b border-white/10 sticky top-0 z-50 backdrop-blur-xl px-4 py-4">
+        <div class="max-w-7xl mx-auto flex items-center justify-between">
+            <div class="flex items-center gap-3">
+                <div class="bg-indigo-600 p-2 rounded-lg shadow-lg shadow-indigo-500/20">
+                    <i class="fas fa-bolt text-white text-lg"></i>
+                </div>
+                <div>
+                    <h1 class="text-sm font-black tracking-tighter uppercase italic leading-none">Live Terminal</h1>
+                    <div class="flex items-center gap-2 mt-1">
+                        <span id="lastUpdated" class="text-[9px] text-slate-500 font-bold uppercase tracking-widest">--:--</span>
+                        <span id="countdownDisplay" class="text-[9px] text-indigo-400 font-black px-1.5 rounded bg-indigo-500/10 border border-indigo-500/20">35S</span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="flex items-center gap-2">
+                <button onclick="toggleSearch()" class="p-2 text-slate-400 hover:text-white transition-colors">
+                    <i class="fas fa-search text-lg"></i>
+                </button>
+                <button id="refreshToggle" onclick="toggleAutoRefresh()" class="p-2 rounded-lg border border-white/20 bg-indigo-600 text-white transition-all">
+                    <i id="playPauseIcon" class="fas fa-pause"></i>
+                </button>
+            </div>
+        </div>
+
+        <!-- Arama Çubuğu -->
+        <div id="searchContainer" class="max-w-7xl mx-auto mt-4 hidden animate-in fade-in slide-in-from-top-2 duration-200">
+            <div class="relative">
+                <i class="fas fa-search absolute left-3 top-1/2 -translate-y-1/2 text-slate-500 text-sm"></i>
+                <input 
+                    id="searchInput"
+                    type="text" 
+                    placeholder="Terminalde ara..."
+                    class="w-full pl-10 pr-4 py-2.5 bg-white/10 border border-white/10 rounded-xl text-sm text-white outline-none focus:border-indigo-500/50 transition-all"
+                    oninput="handleSearch(this.value)"
+                >
+            </div>
+        </div>
+    </header>
+
+    <!-- Navigasyon / Filtreler -->
+    <nav id="sourceFilters" class="bg-black/40 border-b border-white/5 sticky top-[73px] z-40 backdrop-blur-md overflow-x-auto no-scrollbar py-3 px-4 flex gap-2">
+        <button onclick="filterSource('all')" class="filter-btn active px-4 py-2 rounded-full text-[10px] font-black uppercase border border-white bg-white text-black transition-all whitespace-nowrap">Hepsi</button>
+    </nav>
+
+    <!-- Ana İçerik -->
+    <main id="newsGrid" class="max-w-3xl mx-auto px-4 py-4 flex flex-col gap-4 bg-black">
+        <div class="flex flex-col items-center justify-center py-32">
+            <div class="w-10 h-10 border-2 border-indigo-500/20 border-t-indigo-500 rounded-full animate-spin mb-4"></div>
+            <p class="text-[9px] font-black text-slate-600 uppercase tracking-widest italic">Terminal Senkronize Ediliyor</p>
+        </div>
+    </main>
+
+    <!-- Durum Çubuğu -->
+    <footer class="fixed bottom-0 left-0 right-0 bg-black/90 backdrop-blur-2xl border-t border-white/10 p-4 z-50">
+        <div class="max-w-xl mx-auto flex items-center justify-between">
+            <div class="flex flex-col">
+                <span class="text-[8px] font-black text-slate-600 uppercase tracking-[0.2em]">Veri Akışı</span>
+                <div class="flex items-center gap-1.5 mt-0.5">
+                    <div class="w-1.5 h-1.5 rounded-full bg-green-500 animate-pulse"></div>
+                    <span class="text-[10px] font-bold text-slate-400 uppercase tracking-tighter">Senkronizasyon Aktif • TRT (UTC+3)</span>
+                </div>
+            </div>
+            <div class="text-right">
+                <span class="text-[8px] font-black text-slate-600 uppercase tracking-[0.2em]">Platform</span>
+                <p class="text-[10px] font-black text-white/50 uppercase italic">Terminal v2.1</p>
+            </div>
+        </div>
+    </footer>
+
+    <script>
+        const REFRESH_INTERVAL = 35;
+        let countdown = REFRESH_INTERVAL;
+        let autoRefresh = true;
+        let newsData = [];
+        let activeSource = 'all';
+        let searchTerm = '';
+        let timer;
+        let lastNotifiedId = null; 
+
+        // Kaynak listesine Ninja News eklendi
+        const SOURCES = [
+            { id: 'ninjanews', name: 'Ninja News', url: 'https://ninjanews.io/feed/', color: 'text-purple-500' },
+            { id: 'bloomberght', name: 'Bloomberg HT', url: 'https://www.bloomberght.com/rss', color: 'text-emerald-500' },
+            { id: 'bloomberg', name: 'Bloomberg Crypto', url: 'https://feeds.bloomberg.com/crypto/news.rss', color: 'text-yellow-500' },
+            { id: 'cointelegraph', name: 'Cointelegraph', url: 'https://cointelegraph.com/rss', color: 'text-orange-500' },
+            { id: 'investing', name: 'Investing.com', url: 'https://www.investing.com/rss/news.rss', color: 'text-blue-600' },
+            { id: 'coindesk', name: 'CoinDesk', url: 'https://www.coindesk.com/arc/outboundfeeds/rss/?outputType=xml', color: 'text-slate-400' },
+            { id: 'beincrypto', name: 'BeInCrypto TR', url: 'https://tr.beincrypto.com/feed/', color: 'text-green-600' }
+        ];
+
+        function requestNotificationPermission() {
+            if ("Notification" in window) {
+                if (Notification.permission !== "granted" && Notification.permission !== "denied") {
+                    Notification.requestPermission();
+                }
+            }
+        }
+
+        function initFilters() {
+            const nav = document.getElementById('sourceFilters');
+            SOURCES.forEach(s => {
+                const btn = document.createElement('button');
+                btn.innerText = s.name;
+                btn.id = `btn-${s.id}`;
+                btn.className = `filter-btn px-4 py-2 rounded-full text-[10px] font-black uppercase border border-white/10 text-slate-500 whitespace-nowrap transition-all hover:border-white/20`;
+                btn.onclick = () => filterSource(s.id);
+                nav.appendChild(btn);
+            });
+        }
+
+        function parseDateSafely(dateStr) {
+            if (!dateStr) return new Date();
+            let cleaned = dateStr.replace(/-/g, "/");
+            const hasTimezone = /GMT|UTC|Z|[\+\-]\d{4}/i.test(cleaned);
+            let d = new Date(cleaned);
+            if (isNaN(d.getTime()) || !hasTimezone) {
+                if (!hasTimezone && !cleaned.includes("Z")) {
+                    d = new Date(cleaned + " UTC");
+                }
+            }
+            return isNaN(d.getTime()) ? new Date() : d;
+        }
+
+        async function fetchNews() {
+            try {
+                const allPromises = SOURCES.map(async (source) => {
+                    const apiUrl = `https://api.rss2json.com/v1/api.json?rss_url=${encodeURIComponent(source.url)}&t=${Date.now()}`;
+                    const res = await fetch(apiUrl);
+                    const data = await res.json();
+                    if (data.status === 'ok') {
+                        return data.items.map(item => {
+                            const parsedDate = parseDateSafely(item.pubDate);
+                            return {
+                                ...item,
+                                id: item.guid || item.link, 
+                                sourceId: source.id,
+                                sourceName: source.name,
+                                sourceColor: source.color,
+                                normalizedDate: parsedDate.getTime(),
+                                displayTime: parsedDate.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit', hour12: false }),
+                                displayDate: parsedDate.toLocaleDateString('tr-TR', { day: 'numeric', month: 'short' })
+                            };
+                        });
+                    }
+                    return [];
+                });
+
+                const results = await Promise.all(allPromises);
+                const fetchedNews = results.flat().sort((a, b) => b.normalizedDate - a.normalizedDate);
+                
+                // Bildirim kontrolü
+                if (newsData.length > 0 && fetchedNews.length > 0) {
+                    const latestNews = fetchedNews[0];
+                    if (document.hidden && latestNews.id !== lastNotifiedId) {
+                        sendNotification(latestNews);
+                    }
+                }
+
+                newsData = fetchedNews;
+                if (newsData.length > 0) {
+                    lastNotifiedId = newsData[0].id;
+                }
+                
+                renderNews();
+                document.getElementById('lastUpdated').innerText = new Date().toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
+                countdown = REFRESH_INTERVAL;
+            } catch (err) {
+                console.error("Haber çekme hatası:", err);
+            }
+        }
+
+        function sendNotification(item) {
+            if (Notification.permission === "granted") {
+                const notification = new Notification(`Terminal: ${item.sourceName}`, {
+                    body: item.title,
+                    icon: "https://cdn-icons-png.flaticon.com/512/1162/1162125.png"
+                });
+
+                notification.onclick = function() {
+                    window.focus();
+                    window.open(item.link, '_blank');
+                    this.close();
+                };
+            }
+        }
+
+        function renderNews() {
+            const grid = document.getElementById('newsGrid');
+            grid.innerHTML = '';
+
+            const filtered = newsData.filter(item => {
+                const titleMatch = item.title.toLowerCase().includes(searchTerm.toLowerCase());
+                const descMatch = (item.description || "").toLowerCase().includes(searchTerm.toLowerCase());
+                const matchesSearch = titleMatch || descMatch;
+                const matchesSource = activeSource === 'all' || item.sourceId === activeSource;
+                return matchesSearch && matchesSource;
+            });
+
+            if (filtered.length === 0) {
+                grid.innerHTML = '<div class="text-center py-20 text-slate-600 text-xs font-black uppercase italic tracking-widest">Haber Bulunamadı</div>';
+                return;
+            }
+
+            filtered.forEach(item => {
+                const article = document.createElement('article');
+                article.className = "bg-white/[0.03] hover:bg-white/[0.05] transition-all p-5 rounded-2xl border border-white/5 group";
+                
+                article.innerHTML = `
+                    <div class="flex flex-col">
+                        <div class="flex items-center justify-between mb-3">
+                            <span class="${item.sourceColor} text-[10px] font-black uppercase tracking-wider">${item.sourceName}</span>
+                            <div class="text-slate-500 text-[9px] font-black uppercase tracking-widest flex items-center gap-2">
+                                <i class="far fa-clock opacity-50"></i>
+                                <span>${item.displayDate} ${item.displayTime}</span>
+                            </div>
+                        </div>
+                        <h2 class="text-base font-bold leading-tight mb-2 text-slate-100 group-hover:text-indigo-400 transition-colors">
+                            ${item.title}
+                        </h2>
+                        <p class="text-slate-500 text-xs line-clamp-2 mb-4 leading-relaxed opacity-80 font-medium">
+                            ${cleanText(item.description || "")}
+                        </p>
+                        <div class="pt-3 border-t border-white/5">
+                            <a href="${item.link}" target="_blank" class="inline-flex items-center gap-1.5 text-indigo-400 text-[10px] font-black uppercase tracking-tighter hover:text-indigo-300 transition-colors">
+                                HABER DETAYI <i class="fas fa-chevron-right text-[8px]"></i>
+                            </a>
+                        </div>
+                    </div>
+                `;
+                grid.appendChild(article);
+            });
+        }
+
+        function cleanText(html) {
+            const div = document.createElement("div");
+            div.innerHTML = html;
+            let text = div.textContent || div.innerText || "";
+            return text.substring(0, 200).trim();
+        }
+
+        function toggleSearch() {
+            const container = document.getElementById('searchContainer');
+            container.classList.toggle('hidden');
+            if(!container.classList.contains('hidden')) {
+                document.getElementById('searchInput').focus();
+            }
+        }
+
+        function handleSearch(val) {
+            searchTerm = val;
+            renderNews();
+        }
+
+        function filterSource(id) {
+            activeSource = id;
+            document.querySelectorAll('.filter-btn').forEach(btn => {
+                btn.className = "filter-btn px-4 py-2 rounded-full text-[10px] font-black uppercase border border-white/10 text-slate-500 whitespace-nowrap transition-all hover:border-white/20";
+            });
+            const activeBtn = id === 'all' ? document.querySelector('.filter-btn') : document.getElementById(`btn-${id}`);
+            activeBtn.className = "filter-btn px-4 py-2 rounded-full text-[10px] font-black uppercase border border-white bg-white text-black whitespace-nowrap transition-all shadow-lg";
+            renderNews();
+        }
+
+        function toggleAutoRefresh() {
+            autoRefresh = !autoRefresh;
+            const icon = document.getElementById('playPauseIcon');
+            const btn = document.getElementById('refreshToggle');
+            if (autoRefresh) {
+                icon.className = "fas fa-pause";
+                btn.className = "p-2 rounded-lg border border-white/20 bg-indigo-600 text-white";
+            } else {
+                icon.className = "fas fa-play";
+                btn.className = "p-2 rounded-lg border border-white/10 text-slate-500";
+            }
+        }
+
+        function startTimer() {
+            timer = setInterval(() => {
+                if (autoRefresh) {
+                    countdown--;
+                    if (countdown <= 0) {
+                        fetchNews();
+                        countdown = REFRESH_INTERVAL;
+                    }
+                    document.getElementById('countdownDisplay').innerText = countdown + "S";
+                }
+            }, 1000);
+        }
+
+        initFilters();
+        fetchNews();
+        startTimer();
+        requestNotificationPermission();
+    </script>
+</body>
+</html>
